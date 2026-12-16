@@ -14,15 +14,16 @@ config = context.config
 import os
 db_url = os.getenv("DATABASE_URL")
 if db_url:
-    config.set_main_option("sqlalchemy.url", db_url)
-
-print("ALEMBIC sqlalchemy.url =", context.config.get_main_option("sqlalchemy.url"))
+    # ConfigParser treats % as interpolation; escape it (URL-encoded passwords).
+    config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
+# disable_existing_loggers=False so running migrations from the API process
+# (app/db/migrate.py) doesn't silence uvicorn's loggers.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # add your model's MetaData object here
 # for 'autogenerate' support
@@ -75,7 +76,9 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection,
+            target_metadata=target_metadata,
+            render_as_batch=connection.dialect.name == "sqlite",
         )
 
         with context.begin_transaction():

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Numeric, BigInteger, TIMESTAMP, UniqueConstraint, Index, Boolean, Float, Text
+from sqlalchemy import Column, Integer, String, Numeric, BigInteger, TIMESTAMP, UniqueConstraint, Index, Boolean, Float, Text, ForeignKey
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from app.config import Base
 from sqlalchemy.orm import column_property  
@@ -106,10 +106,13 @@ class PaperTrade(Base):
       price      — execution price (the live price at the moment of the order)
       executed_at — UTC timestamp of the order
       note       — optional free-text label (e.g. "following backtest signal")
+      user_id    — owner of the trade. NULL only for rows left over from the
+                   old shared demo portfolio; those are never returned.
     """
     __tablename__ = "paper_trades"
 
     id          = Column(Integer, primary_key=True, index=True)
+    user_id     = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True)
     symbol      = Column(String(16), index=True, nullable=False)
     side        = Column(String(4), nullable=False)   # "buy" | "sell"
     qty         = Column(Numeric(18, 6), nullable=False)

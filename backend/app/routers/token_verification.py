@@ -15,3 +15,14 @@ def get_current_user(token: str = Depends(oauth2_scheme)):
             detail="Invalid/expired token",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+def get_current_user_id(user: dict = Depends(get_current_user)) -> int:
+    """The authenticated user's numeric id (from the token's `id` claim)."""
+    try:
+        return int(user["id"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )

@@ -1,11 +1,14 @@
 """
 paper.py  (router)
 ------------------
-Three endpoints:
+Every endpoint requires a bearer access token and only ever sees the
+current user's trades:
 
-  POST /api/paper/order      — place a buy or sell
-  GET  /api/paper/trades     — full order history
-  GET  /api/paper/portfolio  — current positions + cash + P&L
+  POST   /api/paper/order      — place a buy or sell
+  GET    /api/paper/trades     — full order history
+  GET    /api/paper/portfolio  — current positions + cash + P&L
+  GET    /api/paper/equity     — portfolio value over time
+  DELETE /api/paper/reset      — delete the user's trades
 """
 
 from fastapi import APIRouter, HTTPException, Depends
@@ -17,6 +20,7 @@ from app.deps import get_db
 from app.models1.models import PaperTrade
 from app.schemas.paper import OrderRequest, TradeOut, PositionOut, PortfolioOut, EquityPointOut
 from app.routers.stocks.market import get_price   # reuse existing live price lookup
+from app.routers.token_verification import get_current_user_id
 
 router = APIRouter()
 
@@ -80,7 +84,11 @@ def _compute_portfolio(trades: list[PaperTrade]) -> dict:
 # ---------------------------------------------------------------------------
 
 @router.post("/paper/order", response_model=TradeOut)
-def place_order(req: OrderRequest, db: Session = Depends(get_db)):
+def place_order(
+    req: OrderRequest,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
     """
     Place a paper buy or sell order.
 
@@ -106,8 +114,12 @@ def place_order(req: OrderRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail=f"Could not fetch price for {symbol}")
 
     # Load existing trades to check balance/position
-    existing = db.query(PaperTrade).filter(PaperTrade.symbol == symbol).all()
-    all_trades = db.query(PaperTrade).all()
+    all_trades = (
+        db.query(PaperTrade)
+          .filter(PaperTrade.user_id == user_id)
+          .order_by(PaperTrade.executed_at.asc(), PaperTrade.id.asc())
+          .all()
+    )
     state = _compute_portfolio(all_trades)
 
     if side == "buy":
@@ -128,6 +140,7 @@ def place_order(req: OrderRequest, db: Session = Depends(get_db)):
 
     # Record the trade
     trade = PaperTrade(
+        user_id     = user_id,
         symbol      = symbol,
         side        = side,
         qty         = req.qty,
@@ -147,12 +160,12 @@ def place_order(req: OrderRequest, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 @router.delete("/paper/reset", status_code=204)
-def reset_portfolio(db: Session = Depends(get_db)):
+def reset_portfolio(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     """
-    Wipe all paper trades and reset the portfolio back to $100k.
-    This is irreversible — all trade history is deleted.
+    Wipe the current user's paper trades and reset their portfolio to $100k.
+    This is irreversible — the user's trade history is deleted.
     """
-    db.query(PaperTrade).delete()
+    db.query(PaperTrade).filter(PaperTrade.user_id == user_id).delete()
     db.commit()
 
 
@@ -161,7 +174,7 @@ def reset_portfolio(db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 @router.get("/paper/equity", response_model=list[EquityPointOut])
-def get_equity(db: Session = Depends(get_db)):
+def get_equity(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     """
     Return portfolio value over time — one point per trade.
 
@@ -169,7 +182,12 @@ def get_equity(db: Session = Depends(get_db)):
     for that symbol, giving an accurate snapshot of value at the moment
     each order was placed.
     """
-    trades = db.query(PaperTrade).order_by(PaperTrade.executed_at.asc()).all()
+    trades = (
+        db.query(PaperTrade)
+          .filter(PaperTrade.user_id == user_id)
+          .order_by(PaperTrade.executed_at.asc(), PaperTrade.id.asc())
+          .all()
+    )
 
     cash:       float              = STARTING_CASH
     qty_held:   dict[str, float]   = defaultdict(float)
@@ -213,11 +231,12 @@ def get_equity(db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 @router.get("/paper/trades", response_model=list[TradeOut])
-def get_trades(db: Session = Depends(get_db)):
+def get_trades(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     """Return all paper trades, newest first."""
     return (
         db.query(PaperTrade)
-          .order_by(PaperTrade.executed_at.desc())
+          .filter(PaperTrade.user_id == user_id)
+          .order_by(PaperTrade.executed_at.desc(), PaperTrade.id.desc())
           .all()
     )
 
@@ -227,13 +246,18 @@ def get_trades(db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 @router.get("/paper/portfolio", response_model=PortfolioOut)
-def get_portfolio(db: Session = Depends(get_db)):
+def get_portfolio(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     """
     Compute and return the current portfolio state.
 
     For each position, fetch the live price and calculate unrealized P&L.
     """
-    trades = db.query(PaperTrade).order_by(PaperTrade.executed_at.asc()).all()
+    trades = (
+        db.query(PaperTrade)
+          .filter(PaperTrade.user_id == user_id)
+          .order_by(PaperTrade.executed_at.asc(), PaperTrade.id.asc())
+          .all()
+    )
     state  = _compute_portfolio(trades)
 
     positions: list[PositionOut] = []
