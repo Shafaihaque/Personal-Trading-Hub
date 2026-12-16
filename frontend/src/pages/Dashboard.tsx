@@ -13,6 +13,23 @@ import { KeyStatsCard } from "../components/KeyStatsCard";
 import { NewsCard } from "../components/NewsCard";
 import { MarketClock } from "../components/MarketClock";
 
+// New York calendar date of a timestamp, e.g. "2026-12-11".
+function nyDate(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+}
+
+// For intraday charts showing a past session (evenings after the data stops,
+// weekends, before the open): a label like "Fri, Dec 11". Null when the bars
+// are from today.
+function pastSessionLabel(candles: Candle[], intraday: boolean): string | null {
+  if (!intraday || candles.length === 0) return null;
+  const last = candles[candles.length - 1].ts;
+  if (nyDate(last) === nyDate(Date.now())) return null;
+  return new Date(last).toLocaleDateString("en-US", {
+    timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
+  });
+}
+
 
 // DisplayTF = what the tab shows. apiTf = what we actually query.
 // 1W / 1M / 1Y all use daily bars, just different limits.
@@ -22,7 +39,7 @@ type ApiTF     = "1m" | "5m" | "1h" | "1d";
 interface TFConfig { apiTf: ApiTF; limit: number; label: string }
 
 const TF_CONFIG: Record<DisplayTF, TFConfig> = {
-  "1m":  { apiTf: "1m", limit: 300,  label: "1-minute bars"       },
+  "1m":  { apiTf: "1m", limit: 400,  label: "1-minute bars"       },
   "5m":  { apiTf: "5m", limit: 300,  label: "5-minute bars"       },
   "1h":  { apiTf: "1h", limit: 168,  label: "1-hour bars"         },
   "1W":  { apiTf: "1d", limit: 7,    label: "Daily bars"          },
@@ -208,6 +225,7 @@ export default function Dashboard() {
   const { candles, loading: candlesLoading } = useCandles(focusedSymbol, apiTf, limit, tick ?? undefined);
 
   const priceLabel = typeof tick?.price === "number" ? tick.price.toFixed(2) : "—";
+  const pastSession = pastSessionLabel(candles, apiTf === "1m" || apiTf === "5m");
 
   const sessionOpen =
     candles.length > 0 && typeof candles[0].open === "number" ? candles[0].open : null;
@@ -247,7 +265,11 @@ export default function Dashboard() {
               </Group>
 
               <Group gap="md" mb="xs">
-                <Badge color="blue" variant="light">Live • {focusedSymbol}</Badge>
+                {pastSession ? (
+                  <Badge color="gray" variant="light">Market closed · showing {pastSession}</Badge>
+                ) : (
+                  <Badge color="blue" variant="light">Live • {focusedSymbol}</Badge>
+                )}
                 {changePct !== null ? (
                   <Badge color={changePct >= 0 ? "green" : "red"} variant="light">
                     {changePct >= 0 ? "+" : ""}{changePct.toFixed(2)}%

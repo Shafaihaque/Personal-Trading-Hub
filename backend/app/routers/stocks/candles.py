@@ -1,12 +1,16 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from typing import List, Literal, Optional
-from datetime import datetime, date, timezone, timedelta
+from datetime import datetime, date, time, timezone, timedelta
+from zoneinfo import ZoneInfo
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.deps import get_db
 from app.models1.models import Candle1m, Candle5m, Candle1h, Candle1d
 
 router = APIRouter()
+
+MARKET_TZ = ZoneInfo("America/New_York")
 
 # How far back to look by default for each timeframe.
 # 1m/5m are intraday so we default to today only.
@@ -24,6 +28,22 @@ _TABLE_MAP = {
     "1h": Candle1h,
     "1d": Candle1d,
 }
+
+def latest_session_bounds(db: Session, table, symbol: str):
+    """Start and end (UTC) of the New York trading day holding the symbol's
+    newest bar, or None when the symbol has no bars. After the close, on
+    weekends and before the first bar of a new day this is the previous
+    session, so the intraday chart is never empty just because it's evening."""
+    newest = db.query(func.max(table.bucket_start)).filter(table.symbol == symbol).scalar()
+    if newest is None:
+        return None
+    if newest.tzinfo is None:
+        newest = newest.replace(tzinfo=timezone.utc)
+    day = newest.astimezone(MARKET_TZ).date()
+    start = datetime.combine(day, time.min, tzinfo=MARKET_TZ)
+    end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=MARKET_TZ)
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+
 
 def row_to_dictionary(r):
     if r.open is None or r.high is None or r.low is None or r.close is None:
@@ -53,24 +73,28 @@ def get_candles(
         smbl = symbol.upper()
         table = _TABLE_MAP[tickInterval]
 
+        until_dt = None
         if since is not None:
             since_dt = datetime.combine(since, datetime.min.time(), tzinfo=timezone.utc)
         elif tickInterval in ("1m", "5m"):
-            # Intraday — always start from midnight today so yesterday's session
-            # never bleeds into the chart. "24 hours ago" would include yesterday.
-            since_dt = datetime.combine(date.today(), datetime.min.time(), tzinfo=timezone.utc)
+            # Intraday: one whole session (today's, or the last one when the
+            # market is closed) so other days never bleed into the chart.
+            bounds = latest_session_bounds(db, table, smbl)
+            if bounds is None:
+                return []
+            since_dt, until_dt = bounds
         else:
             lookback = _DEFAULT_LOOKBACK[tickInterval]
             since_dt = datetime.now(timezone.utc) - lookback
 
-        rows = (
+        q = (
             db.query(table)
               .filter(table.symbol == smbl)
               .filter(table.bucket_start >= since_dt)
-              .order_by(table.bucket_start.desc())
-              .limit(limit)
-              .all()
         )
+        if until_dt is not None:
+            q = q.filter(table.bucket_start < until_dt)
+        rows = q.order_by(table.bucket_start.desc()).limit(limit).all()
 
         if not rows:
             return []
