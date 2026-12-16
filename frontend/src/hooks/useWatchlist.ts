@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { API_BASE } from "../config";
+import { startSeed } from "./seedStatus";
 
 const SEEDED_KEY = "watchlist_seeded_v1";
 
@@ -7,8 +8,8 @@ const STORAGE_KEY = "watchlist_v1";
 const DEFAULT_SYMBOLS = ["AAPL", "MSFT", "NVDA", "AMZN", "TSLA"];
 const MAX_SYMBOLS = 10;
 
-// Seeding is slow on the backend, so startup re-seeds go through one queue
-// shared by every mount of the hook: one request at a time, each symbol once.
+// Startup re-seeds go through one queue shared by every mount of the hook,
+// so each symbol is requested once.
 const queued = new Set<string>();
 let seedQueue: Promise<void> = Promise.resolve();
 
@@ -16,17 +17,8 @@ function queueSeed(sym: string) {
   if (queued.has(sym)) return;
   queued.add(sym);
   seedQueue = seedQueue.then(async () => {
-    try {
-      const res = await fetch(
-        `${API_BASE}/api/symbols/seed?symbol=${encodeURIComponent(sym)}`,
-        { method: "POST" }
-      );
-      if (res.ok) markSeeded(sym); // otherwise retried on the next load
-    } catch {
-      // network error: retried on the next load
-    } finally {
-      queued.delete(sym);
-    }
+    if (await startSeed(sym)) markSeeded(sym); // otherwise retried on the next load
+    queued.delete(sym);
   });
 }
 
@@ -81,8 +73,7 @@ export function useWatchlist() {
 
   // On first load, re-register symbols the user added themselves, in case the
   // backend's Redis was reset. The default symbols are tracked by the worker
-  // already, so they are never seeded from here. Seeding is slow, so send one
-  // request at a time instead of all at once.
+  // already, so they are never seeded from here.
   useEffect(() => {
     const alreadySeeded = loadSeeded();
     symbols
@@ -123,14 +114,13 @@ export function useWatchlist() {
         return next;
       });
 
-      // Mark as seeded so the startup effect doesn't re-seed it
-      markSeeded(data.symbol);
-
-      // Fire seed in the background — 1m/5m/1h/1d history + Redis registration.
-      // Historical tabs will show a loading indicator until the DB is populated.
-      fetch(`${base}/api/symbols/seed?symbol=${encodeURIComponent(data.symbol)}`, {
-        method: "POST",
-      }).catch(() => {}); // silently ignore — Celery will backfill on next cycle
+      // Queue the history download (a background job on the server); the
+      // watchlist row and chart show "Loading history…" until it finishes.
+      // Marked seeded only once the server accepts it, so a failed request
+      // is retried on the next load.
+      void startSeed(data.symbol).then((ok) => {
+        if (ok) markSeeded(data.symbol);
+      });
 
       return { ok: true, symbol: data.symbol, price: data.price };
     } catch (e) {

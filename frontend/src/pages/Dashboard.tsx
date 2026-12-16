@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useCandles, getSessionOpen } from "../hooks/useCandles";
 import { useTicker } from "../hooks/useTicker";
 import { useWatchlist } from "../hooks/useWatchlist";
+import { useSeedPending } from "../hooks/seedStatus";
 import type { Candle, Tick } from "../types/types";
 import { KeyStatsCard } from "../components/KeyStatsCard";
 import { NewsCard } from "../components/NewsCard";
@@ -183,6 +184,7 @@ function WatchlistRow({
   onRemove: () => void;
 }) {
   const tick = useTicker(symbol);
+  const loadingHistory = useSeedPending(symbol);
   const price = typeof tick?.price === "number" ? tick.price : null;
   const sessionOpen = getSessionOpen(symbol, "1m");
   const changePct =
@@ -198,7 +200,10 @@ function WatchlistRow({
         <Text fw={600} fz="sm" style={{ fontVariantNumeric: "tabular-nums" }}>
           {price !== null ? price.toFixed(2) : "—"}
         </Text>
-        {changePct !== null && (
+        {loadingHistory && (
+          <Text fz={10} c="dimmed">Loading history…</Text>
+        )}
+        {!loadingHistory && changePct !== null && (
           <Text fz={10} c={up ? "teal" : "red"}>
             {up ? "+" : ""}{changePct.toFixed(2)}%
           </Text>
@@ -225,6 +230,7 @@ export default function Dashboard() {
   const { candles, loading: candlesLoading } = useCandles(focusedSymbol, apiTf, limit, tick ?? undefined);
 
   const priceLabel = typeof tick?.price === "number" ? tick.price.toFixed(2) : "—";
+  const focusedLoading = useSeedPending(focusedSymbol);
   const pastSession = pastSessionLabel(candles, apiTf === "1m" || apiTf === "5m");
 
   const sessionOpen =
@@ -265,7 +271,9 @@ export default function Dashboard() {
               </Group>
 
               <Group gap="md" mb="xs">
-                {pastSession ? (
+                {focusedLoading ? (
+                  <Badge color="yellow" variant="light">Downloading {focusedSymbol} history…</Badge>
+                ) : pastSession ? (
                   <Badge color="gray" variant="light">Market closed · showing {pastSession}</Badge>
                 ) : (
                   <Badge color="blue" variant="light">Live • {focusedSymbol}</Badge>

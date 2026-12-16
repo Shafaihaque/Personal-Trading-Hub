@@ -212,3 +212,14 @@ def fetch_historical():
         db.close()
 
     return {"status": "ok", "symbols": _get_symbols()}
+
+
+@app.task(name="seed_symbol")
+def seed_symbol(symbol: str):
+    """Load a new symbol's history (queued by POST /api/symbols/seed)."""
+    from app.services.seeding import run_seed
+    db = SessionLocal()
+    try:
+        return run_seed(db, r, symbol)
+    finally:
+        db.close()
