@@ -139,6 +139,7 @@ def seed_symbol(symbol: str = Query(...), db: Session = Depends(get_db)):
                     vol,
                     commit=((i + 1) % 100 == 0 or is_last),
                 )
+            db.commit()  # the last row may have been skipped (NaN), so commit explicitly
             bars_1h = len(df_1h)
         except Exception as e:
             print(f"[seed] 1h fetch error for {sym} (non-fatal): {e}")
@@ -162,6 +163,7 @@ def seed_symbol(symbol: str = Query(...), db: Session = Depends(get_db)):
                     vol,
                     commit=((i + 1) % 100 == 0 or is_last),
                 )
+            db.commit()  # the last row may have been skipped (NaN), so commit explicitly
             bars_1d = len(df_1d)
         except Exception as e:
             print(f"[seed] 1d fetch error for {sym} (non-fatal): {e}")

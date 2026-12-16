@@ -100,14 +100,22 @@ export default function BacktestPage() {
     run(request);
   }
 
-  // Derived values from result
-  const cagrPct     = result ? (result.metrics.cagr * 100).toFixed(2)         : null;
-  const drawdownPct = result ? (result.metrics.max_drawdown * 100).toFixed(2) : null;
-  const finalEquity = result ? result.equity_curve[result.equity_curve.length - 1]?.equity : null;
-  const totalReturn = result && finalEquity
+  // Derived values from result. Any of these can be null if the backend
+  // could not compute them; they then render as "—" instead of crashing.
+  const isNum = (v: number | null | undefined): v is number =>
+    typeof v === "number" && Number.isFinite(v);
+  const pct = (v: number | null | undefined) => (isNum(v) ? (v * 100).toFixed(2) : null);
+  const lastValid   = result
+    ? [...result.equity_curve].reverse().find((p) => isNum(p.equity))
+    : undefined;
+  const finalEquity = isNum(lastValid?.equity) ? lastValid!.equity : null;
+  const cagrPct     = result ? pct(result.metrics.cagr)         : null;
+  const drawdownPct = result ? pct(result.metrics.max_drawdown) : null;
+  const totalReturn = result && finalEquity !== null && result.initial_cash > 0
     ? (((finalEquity - result.initial_cash) / result.initial_cash) * 100).toFixed(2)
     : null;
-  const cagrUp      = result ? result.metrics.cagr >= 0 : true;
+  const cagrUp      = result && isNum(result.metrics.cagr) ? result.metrics.cagr >= 0 : true;
+  const signed = (v: string | null) => (v === null ? "—" : `${Number(v) >= 0 ? "+" : ""}${v}%`);
 
   return (
     <div className="w-full px-4 lg:px-6 py-6">
@@ -241,22 +249,22 @@ export default function BacktestPage() {
                 <Group grow gap="md">
                   <MetricCard
                     label="CAGR"
-                    value={`${cagrUp ? "+" : ""}${cagrPct}%`}
+                    value={signed(cagrPct)}
                     color={cagrUp ? "teal" : "red"}
                   />
                   <MetricCard
                     label="Max Drawdown"
-                    value={`${drawdownPct}%`}
+                    value={drawdownPct === null ? "—" : `${drawdownPct}%`}
                     color="red"
                   />
                   <MetricCard
                     label="Total Return"
-                    value={`${Number(totalReturn) >= 0 ? "+" : ""}${totalReturn}%`}
+                    value={signed(totalReturn)}
                     color={Number(totalReturn) >= 0 ? "teal" : "red"}
                   />
                   <MetricCard
                     label="Final Equity"
-                    value={`$${finalEquity?.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+                    value={finalEquity === null ? "—" : `$${finalEquity.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
                   />
                   <MetricCard
                     label="Trades"
@@ -279,7 +287,7 @@ export default function BacktestPage() {
                       variant="light"
                       leftSection={cagrUp ? <IconArrowUpRight size={12} /> : <IconArrowDownRight size={12} />}
                     >
-                      {cagrUp ? "+" : ""}{cagrPct}% CAGR
+                      {signed(cagrPct)} CAGR
                     </Badge>
                   </Group>
 

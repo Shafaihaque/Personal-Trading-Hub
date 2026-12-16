@@ -1,7 +1,7 @@
 import yfinance
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, literal
 from datetime import datetime, timedelta, timezone
 
 from app.deps import get_db
@@ -47,6 +47,10 @@ def get_stats(symbol: str, db: Session = Depends(get_db)):
         ).filter(
             Candle1d.symbol == sym,
             Candle1d.bucket_start >= one_year_ago,
+            # Postgres sorts NaN above every number, so one NaN bar would
+            # make max() return NaN. Skip such rows.
+            Candle1d.high != literal("NaN").cast(Candle1d.high.type),
+            Candle1d.low != literal("NaN").cast(Candle1d.low.type),
         ).one()
         wk52_hi = float(row.year_high) if row.year_high is not None else None
         wk52_lo = float(row.year_low)  if row.year_low  is not None else None

@@ -185,6 +185,7 @@ def fetch_historical():
                         vol,
                         commit=((i + 1) % 100 == 0 or is_last),
                     )
+                db.commit()  # the last row may have been skipped (NaN), so commit explicitly
 
                 # --- Daily bars (5 years) — batch commits every 100 rows ---
                 df_1d = ticker.history(period="5y", interval="1d")
@@ -201,6 +202,7 @@ def fetch_historical():
                         vol,
                         commit=((i + 1) % 100 == 0 or is_last),
                     )
+                db.commit()  # the last row may have been skipped (NaN), so commit explicitly
 
                 print(f"[historical] {symbol}  1h_bars={len(df_1h)}  1d_bars={len(df_1d)}")
 
