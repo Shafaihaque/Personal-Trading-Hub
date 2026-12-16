@@ -7,6 +7,29 @@ const STORAGE_KEY = "watchlist_v1";
 const DEFAULT_SYMBOLS = ["AAPL", "MSFT", "NVDA", "AMZN", "TSLA"];
 const MAX_SYMBOLS = 10;
 
+// Seeding is slow on the backend, so startup re-seeds go through one queue
+// shared by every mount of the hook: one request at a time, each symbol once.
+const queued = new Set<string>();
+let seedQueue: Promise<void> = Promise.resolve();
+
+function queueSeed(sym: string) {
+  if (queued.has(sym)) return;
+  queued.add(sym);
+  seedQueue = seedQueue.then(async () => {
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/symbols/seed?symbol=${encodeURIComponent(sym)}`,
+        { method: "POST" }
+      );
+      if (res.ok) markSeeded(sym); // otherwise retried on the next load
+    } catch {
+      // network error: retried on the next load
+    } finally {
+      queued.delete(sym);
+    }
+  });
+}
+
 function loadFromStorage(): string[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -16,6 +39,26 @@ function loadFromStorage(): string[] {
     return DEFAULT_SYMBOLS;
   } catch {
     return DEFAULT_SYMBOLS;
+  }
+}
+
+function loadSeeded(): Set<string> {
+  try {
+    return new Set<string>(JSON.parse(localStorage.getItem(SEEDED_KEY) ?? "[]"));
+  } catch {
+    return new Set<string>();
+  }
+}
+
+// Re-reads the stored list each time, so two mounts of the hook can't
+// overwrite each other's updates.
+function markSeeded(sym: string) {
+  try {
+    const seeded = loadSeeded();
+    seeded.add(sym);
+    localStorage.setItem(SEEDED_KEY, JSON.stringify([...seeded]));
+  } catch {
+    // storage blocked: the symbol is just re-seeded on a later load
   }
 }
 
@@ -36,25 +79,15 @@ export function useWatchlist() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // On first load, seed any symbols that haven't been registered with the backend yet.
-  // This handles the case where the user has symbols in localStorage (from a previous
-  // session) but the backend Redis is fresh (new deployment, Upstash reset, etc.).
+  // On first load, re-register symbols the user added themselves, in case the
+  // backend's Redis was reset. The default symbols are tracked by the worker
+  // already, so they are never seeded from here. Seeding is slow, so send one
+  // request at a time instead of all at once.
   useEffect(() => {
-    const alreadySeeded = new Set<string>(
-      JSON.parse(localStorage.getItem(SEEDED_KEY) ?? "[]")
-    );
-    const toSeed = symbols.filter((s) => !alreadySeeded.has(s));
-    if (toSeed.length === 0) return;
-
-    const base = API_BASE;
-    toSeed.forEach((sym) => {
-      fetch(`${base}/api/symbols/seed?symbol=${encodeURIComponent(sym)}`, { method: "POST" })
-        .then(() => {
-          alreadySeeded.add(sym);
-          localStorage.setItem(SEEDED_KEY, JSON.stringify([...alreadySeeded]));
-        })
-        .catch(() => {}); // silently ignore — next load will retry
-    });
+    const alreadySeeded = loadSeeded();
+    symbols
+      .filter((s) => !DEFAULT_SYMBOLS.includes(s) && !alreadySeeded.has(s))
+      .forEach(queueSeed);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addSymbol = useCallback(async (raw: string): Promise<AddResult> => {
@@ -91,9 +124,7 @@ export function useWatchlist() {
       });
 
       // Mark as seeded so the startup effect doesn't re-seed it
-      const seeded = new Set<string>(JSON.parse(localStorage.getItem(SEEDED_KEY) ?? "[]"));
-      seeded.add(data.symbol);
-      localStorage.setItem(SEEDED_KEY, JSON.stringify([...seeded]));
+      markSeeded(data.symbol);
 
       // Fire seed in the background — 1m/5m/1h/1d history + Redis registration.
       // Historical tabs will show a loading indicator until the DB is populated.
