@@ -6,28 +6,13 @@
  */
 
 import { useEffect, useState } from "react";
-import { Stack, Group, Text, Badge, Anchor, Skeleton, Card, Divider, TextInput, ActionIcon } from "@mantine/core";
+import { Stack, Group, Text, Badge, Anchor, Skeleton, Card, Divider, TextInput, Button } from "@mantine/core";
 import { IconSearch } from "@tabler/icons-react";
 import { useWatchlist } from "../hooks/useWatchlist";
-import { API } from "../config";
-
-interface Article {
-  title:     string;
-  publisher: string;
-  url:       string;
-  time_ago:  string;
-}
+import { useNews } from "../hooks/useNews";
 
 function NewsFeed({ symbol }: { symbol: string }) {
-  const [articles, setArticles] = useState<Article[] | null>(null);
-
-  useEffect(() => {
-    setArticles(null);
-    fetch(`${API}/news/${encodeURIComponent(symbol)}?limit=15`)
-      .then((r) => r.json())
-      .then((d) => setArticles(Array.isArray(d) ? d : []))
-      .catch(() => setArticles([]));
-  }, [symbol]);
+  const { articles, failed, retry } = useNews(symbol, 15);
 
   if (articles === null) {
     return (
@@ -39,6 +24,15 @@ function NewsFeed({ symbol }: { symbol: string }) {
             {i < 5 && <Divider mt="lg" />}
           </div>
         ))}
+      </Stack>
+    );
+  }
+
+  if (failed) {
+    return (
+      <Stack align="center" gap="xs" py="xl">
+        <Text c="dimmed" fz="sm">News for {symbol} is unavailable right now.</Text>
+        <Button size="xs" variant="light" onClick={retry}>Retry</Button>
       </Stack>
     );
   }
