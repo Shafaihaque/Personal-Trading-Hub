@@ -4,10 +4,10 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from authlib.integrations.starlette_client import OAuth
 from authlib.integrations.base_client.errors import MismatchingStateError
-from jose import JWTError, jwt
+from jose import JWTError
 from app.models1.models import User
 #from jwt_handler import create_access_token, create_refresh_token
-from .jwt_handler import create_access_token, create_refresh_token
+from .jwt_handler import create_access_token, create_refresh_token, decode_refresh_token
 from app.deps import get_db
 from .token_verification import get_current_user
 
@@ -78,9 +78,6 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
 )
     return RedirectResponse(redirect_url, status_code=302)
 
-SECRET_KEY = os.getenv("SECRET_KEY")
-ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
-
 @router.post("/refresh")
 async def refresh_access_token(payload: dict = None, authorization: str | None = Header(default=None)):
     rt = None
@@ -90,12 +87,12 @@ async def refresh_access_token(payload: dict = None, authorization: str | None =
         rt = authorization.split(" ", 1)[1]
     if not rt:
         raise HTTPException(status_code=400, detail="refresh_token required")
+    # Same key and checks as the signer in jwt_handler (which falls back to
+    # JWT_SECRET / SESSION_SECRET when SECRET_KEY is unset).
     try:
-        data = jwt.decode(rt, SECRET_KEY, algorithms=[ALGORITHM])
+        data = decode_refresh_token(rt)
     except JWTError:
         raise HTTPException(status_code=401, detail="bad refresh token")
-    if data.get("type") != "refresh":
-        raise HTTPException(status_code=401, detail="not a refresh token")
     user_id = data.get("id")
     user_email = data.get("sub")
     if not user_id or not user_email:
