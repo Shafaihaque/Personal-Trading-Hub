@@ -15,7 +15,7 @@ import {
 } from "@mantine/core";
 import {
   IconAlertCircle, IconArrowUpRight, IconArrowDownRight,
-  IconTrendingUp, IconTrendingDown,
+  IconTrendingUp, IconTrendingDown, IconUsers,
 } from "@tabler/icons-react";
 import { useState, useEffect } from "react";
 import {
@@ -215,6 +215,11 @@ export default function Portfolio() {
       </Modal>
 
       <Stack gap="md">
+
+        {/* Until there are accounts, every visitor shares one portfolio */}
+        <Alert color="yellow" variant="light" icon={<IconUsers size={16} />} py="xs">
+          Shared demo portfolio: anyone can trade or reset it.
+        </Alert>
 
         {/* ── Page header ───────────────────────────────────────────── */}
         <Group justify="space-between" align="center">
