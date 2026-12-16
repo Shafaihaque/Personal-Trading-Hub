@@ -51,12 +51,8 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
     except MismatchingStateError:
         return RedirectResponse("/login?error=state", status_code=302)
 
-    print("OAuth token:", token)
-    print("OAuth token response:", token)
     if "access_token" not in token:
         raise HTTPException(status_code=400, detail="Missing access token.")
-    if "refresh_token" not in token:
-        print(" No refresh token returned.")
 
     user_info = token["userinfo"]  
     if not user_info:
@@ -80,7 +76,6 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
     redirect_url = (
     f"{frontend_redirect}?access_token={access_token}&refresh_token={refresh_token}"
 )
-    print("Redirecting to:", redirect_url)
     return RedirectResponse(redirect_url, status_code=302)
 
 SECRET_KEY = os.getenv("SECRET_KEY")
