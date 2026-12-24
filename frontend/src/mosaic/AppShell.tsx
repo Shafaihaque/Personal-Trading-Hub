@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { useMantineColorScheme, useComputedColorScheme } from "@mantine/core";
 import { usePaper } from "../hooks/usePaper";
 import { useBackendStatus } from "../hooks/useBackendStatus";
@@ -107,6 +107,11 @@ const icons = {
   arrowDownRight: (
     <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.25} d="M7 7l10 10M17 7v10H7" />
+    </svg>
+  ),
+  menu: (
+    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
     </svg>
   ),
   logo: (
@@ -352,13 +357,21 @@ function GroupItem({ label, icon, children, collapsed }: GroupItemProps) {
 
 // ── AppShell ──────────────────────────────────────────────────────────────────
 export default function AppShell({ sidebarOpen, setSidebarOpen, children }: Props) {
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
+  const [collapsedPref, setCollapsed] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem("gostock.sidebar.collapsed") === "1";
   });
   useEffect(() => {
-    window.localStorage.setItem("gostock.sidebar.collapsed", collapsed ? "1" : "0");
-  }, [collapsed]);
+    window.localStorage.setItem("gostock.sidebar.collapsed", collapsedPref ? "1" : "0");
+  }, [collapsedPref]);
+  // The phone drawer is always full width, whatever the desktop preference.
+  const collapsed = collapsedPref && !sidebarOpen;
+
+  // Close the phone drawer after navigating (tapping a link in it).
+  const location = useLocation();
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname, setSidebarOpen]);
 
   const sidebarRef = useRef<HTMLDivElement>(null);
 
@@ -459,7 +472,7 @@ export default function AppShell({ sidebarOpen, setSidebarOpen, children }: Prop
           </button>
 
           <button
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => setCollapsed(!collapsedPref)}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             style={{ appearance: "none", border: "none", background: "none", outline: "none" }}
             className={`hidden lg:flex items-center gap-3 w-full px-[18px] py-5 text-[17px] text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer ${collapsed ? "justify-center" : ""}`}
@@ -474,6 +487,23 @@ export default function AppShell({ sidebarOpen, setSidebarOpen, children }: Prop
 
       {/* Main content */}
       <main className="flex-1 overflow-y-auto">
+        {/* Phone top bar: the sidebar is hidden below the lg breakpoint */}
+        <header className="lg:hidden sticky top-0 z-30 flex items-center gap-3 px-3 h-14 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+          <button
+            type="button"
+            aria-label="Open menu"
+            aria-expanded={sidebarOpen}
+            onClick={(e) => { e.stopPropagation(); setSidebarOpen(!sidebarOpen); }}
+            style={{ appearance: "none", border: "none", background: "none" }}
+            className="p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            {icons.menu}
+          </button>
+          <div className="h-[28px] w-[28px] rounded-lg bg-slate-900 dark:bg-slate-700 flex items-center justify-center flex-shrink-0">
+            {icons.logo}
+          </div>
+          <span className="font-bold text-base tracking-tight text-slate-900 dark:text-white">Trading Hub</span>
+        </header>
         {/* Backend offline banner */}
         {backendStatus === "offline" && (
           <div className="flex items-center gap-2 px-4 py-2.5 bg-red-50 dark:bg-red-950 border-b border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">

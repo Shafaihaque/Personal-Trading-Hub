@@ -10,6 +10,7 @@ the full BacktestResult (trades, equity curve, metrics).
 
 from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
+import math
 from datetime import datetime, timezone
 
 from app.deps import get_db
@@ -71,16 +72,23 @@ def run_backtest_endpoint(request: BacktestRequest, db: Session = Depends(get_db
 
     # --- 3. Convert DB rows → Bar objects ---
     # We strip the DB model here so the engine has no SQLAlchemy dependency.
-    bars = [
-        Bar(
-            ts=row.bucket_start.replace(tzinfo=timezone.utc),
-            open_=float(row.open),
-            high=float(row.high),
-            low=float(row.low),
-            close=float(row.close),
+    # Rows with a missing/NaN price are skipped: one NaN close makes the final
+    # equity and CAGR NaN, which serialise as null and crash the frontend.
+    bars = []
+    for row in rows:
+        if None in (row.open, row.high, row.low, row.close):
+            continue
+        o, h, l, c = float(row.open), float(row.high), float(row.low), float(row.close)
+        if not all(math.isfinite(v) for v in (o, h, l, c)):
+            continue
+        bars.append(Bar(ts=row.bucket_start.replace(tzinfo=timezone.utc), open_=o, high=h, low=l, close=c))
+
+    if not bars:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No usable candle data for {request.symbol} ({request.timeframe.value}) "
+                   f"between {request.start} and {request.end}.",
         )
-        for row in rows
-    ]
 
     # --- 4. Run the engine ---
     try:

@@ -34,12 +34,12 @@ export type Trade = {
 
 export type EquityPoint = {
   time: string;        // ISO datetime string
-  equity: number;
+  equity: number | null; // null if the backend could not value this bar
 };
 
 export type Metrics = {
-  cagr: number;        // e.g. 0.18 means 18% per year
-  max_drawdown: number; // e.g. -0.25 means worst drop was 25%
+  cagr: number | null;         // e.g. 0.18 means 18% per year; null if not computable
+  max_drawdown: number | null; // e.g. -0.25 means worst drop was 25%
 };
 
 export type BacktestResult = {

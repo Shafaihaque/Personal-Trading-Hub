@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Candle, Tick } from "../types/types";
 import { API } from "../config";
+import { SEEDED_EVENT } from "./seedStatus";
 
 export type timeFrame = "1m" | "5m" | "1h" | "1d";
 
@@ -78,6 +79,17 @@ export function useCandles(symbol: string, tf: timeFrame = "1m", limit = 120, ti
     setCandles(stale ? [] : cached);
   }
 
+  // Refetch once a background history download for this symbol finishes.
+  const [reloads, setReloads] = useState(0);
+  useEffect(() => {
+    const onSeeded = (e: Event) => {
+      const { symbol: s, status } = (e as CustomEvent).detail ?? {};
+      if (s === symbol && status === "done") setReloads((n) => n + 1);
+    };
+    window.addEventListener(SEEDED_EVENT, onSeeded);
+    return () => window.removeEventListener(SEEDED_EVENT, onSeeded);
+  }, [symbol]);
+
   useEffect(() => {
     let cancelled = false;
     let pollId: ReturnType<typeof setTimeout> | null = null;
@@ -119,7 +131,7 @@ export function useCandles(symbol: string, tf: timeFrame = "1m", limit = 120, ti
       cancelled = true;
       if (pollId) clearTimeout(pollId);
     };
-  }, [symbol, tf, limit, cacheKey]);
+  }, [symbol, tf, limit, cacheKey, reloads]);
 
   useEffect(() => {
     if (candles.length > 0) {

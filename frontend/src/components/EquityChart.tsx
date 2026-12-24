@@ -18,12 +18,17 @@ export function EquityChart({ data, initialCash }: Props) {
   // We also flag each point as "up" or "down" vs starting cash so we can
   // colour the line green/red — but a single AreaChart can only have one
   // colour, so we just use green for profit and red for loss overall.
-  const chartData = data.map((point) => ({
+  // Skip points without a usable value so one bad bar can't crash the page.
+  const valid = data.filter(
+    (point): point is EquityPoint & { equity: number } =>
+      typeof point.equity === "number" && Number.isFinite(point.equity),
+  );
+  const chartData = valid.map((point) => ({
     time: new Date(point.time).toLocaleDateString([], { month: "short", day: "numeric", year: "2-digit" }),
     equity: parseFloat(point.equity.toFixed(2)),
   }));
 
-  const finalEquity  = data.length > 0 ? data[data.length - 1].equity : initialCash;
+  const finalEquity  = valid.length > 0 ? valid[valid.length - 1].equity : initialCash;
   const isProfit     = finalEquity >= initialCash;
   const strokeColor  = isProfit ? "#10b981" : "#ef4444";   // teal or red
   const gradientId   = "equityGradient";

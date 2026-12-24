@@ -1,25 +1,8 @@
-import { useEffect, useState } from "react";
-import { Card, Text, Stack, Anchor, Group, Skeleton, Divider } from "@mantine/core";
-import { API } from "../config";
-
-interface Article {
-  title: string;
-  publisher: string;
-  url: string;
-  time_ago: string;
-}
+import { Card, Text, Stack, Anchor, Group, Skeleton, Divider, Button } from "@mantine/core";
+import { useNews } from "../hooks/useNews";
 
 export function NewsCard({ symbol }: { symbol: string }) {
-  const [articles, setArticles] = useState<Article[] | null>(null);
-
-  useEffect(() => {
-    if (!symbol) return;
-    setArticles(null);
-    fetch(`${API}/news/${encodeURIComponent(symbol)}?limit=6`)
-      .then((r) => r.json())
-      .then((d) => setArticles(Array.isArray(d) ? d : []))
-      .catch(() => setArticles([]));
-  }, [symbol]);
+  const { articles, failed, retry } = useNews(symbol, 6);
 
   return (
     <Card radius="md" withBorder>
@@ -38,8 +21,16 @@ export function NewsCard({ symbol }: { symbol: string }) {
         </Stack>
       )}
 
+      {/* Couldn't load */}
+      {failed && (
+        <Group gap="xs">
+          <Text c="dimmed" fz="sm">News unavailable right now.</Text>
+          <Button size="compact-xs" variant="light" onClick={retry}>Retry</Button>
+        </Group>
+      )}
+
       {/* No articles */}
-      {articles !== null && articles.length === 0 && (
+      {!failed && articles !== null && articles.length === 0 && (
         <Text c="dimmed" fz="sm">No recent news found.</Text>
       )}
 

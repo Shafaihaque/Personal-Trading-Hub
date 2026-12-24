@@ -4,7 +4,7 @@ from app.models1.models import Tick, Candle1m, Candle5m
 from decimal import Decimal
 from sqlalchemy.dialects.postgresql import insert
 from app.config import SessionLocal
-from sqlalchemy import func
+from sqlalchemy import func, case, literal
 
 def insert_tick(db, symbol, ts, price: Decimal, volume=None):
     stmt = insert(Tick.__table__).values(
@@ -58,18 +58,36 @@ def upsert_candle_5m(db, symbol, bucket_start, price: Decimal, volume=None):
     db.execute(stmt)
     db.commit()
 
+def _is_nan(v) -> bool:
+    try:
+        return v is None or v != v or (isinstance(v, Decimal) and v.is_nan())
+    except Exception:
+        return True
+
+
 def upsert_candle_ohlcv(db, table, symbol: str, bucket_start, open_: Decimal,
                          high: Decimal, low: Decimal, close: Decimal, volume: int,
-                         commit: bool = True):
+                         commit: bool = True) -> bool:
     """
     Upsert a full OHLCV bar from Yahoo Finance history data.
     On conflict: keep the existing open (first trade of the minute stays),
     expand high/low if Yahoo gives a wider range, and always use Yahoo's
     volume directly (it's already a real per-bar figure, not cumulative).
 
+    Yahoo sometimes returns the current day's bar with NaN prices. Such bars
+    are skipped (returns False) instead of being stored: a stored NaN
+    poisons charts, backtests and 52-week stats. Postgres treats NaN as
+    larger than every number, so greatest()/the kept open would never
+    replace it; any NaN already in the table is therefore overwritten with
+    the incoming value.
+
     Set commit=False when bulk-inserting many rows — caller is responsible
     for calling db.commit() after the batch to avoid per-row network round trips.
     """
+    if any(_is_nan(v) for v in (open_, high, low, close)):
+        return False
+
+    nan = literal("NaN").cast(table.__table__.c.open.type)
     stmt = insert(table.__table__).values(
         symbol=symbol.upper(),
         bucket_start=bucket_start,
@@ -78,9 +96,12 @@ def upsert_candle_ohlcv(db, table, symbol: str, bucket_start, open_: Decimal,
     stmt = stmt.on_conflict_do_update(
         index_elements=["symbol", "bucket_start"],
         set_={
-            # open stays as first seen — don't overwrite
-            "high":   func.greatest(table.high,  stmt.excluded.high),
-            "low":    func.least(table.low,       stmt.excluded.low),
+            # open stays as first seen — unless the stored one is NaN
+            "open":   case((table.open == nan, stmt.excluded.open), else_=table.open),
+            "high":   case((table.high == nan, stmt.excluded.high),
+                           else_=func.greatest(table.high, stmt.excluded.high)),
+            "low":    case((table.low == nan, stmt.excluded.low),
+                           else_=func.least(table.low, stmt.excluded.low)),
             "close":  stmt.excluded.close,
             "volume": stmt.excluded.volume,   # Yahoo's bar volume is already correct
         }
@@ -88,6 +109,8 @@ def upsert_candle_ohlcv(db, table, symbol: str, bucket_start, open_: Decimal,
     db.execute(stmt)
     if commit:
         db.commit()
+    return True
+
 
 def get_latest_tick(db, symbol):
     return (
