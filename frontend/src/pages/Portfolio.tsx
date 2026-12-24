@@ -227,7 +227,7 @@ export default function Portfolio() {
 
         {/* Until there are accounts, every visitor shares one portfolio */}
         <Alert color="yellow" variant="light" icon={<IconUsers size={16} />} py="xs">
-          Shared demo portfolio: anyone can trade or reset it.
+          This portfolio is shared across sessions meaning that anyone can trade or reset it.
         </Alert>
 
         {/* ── Page header ───────────────────────────────────────────── */}
