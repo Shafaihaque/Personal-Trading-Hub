@@ -99,6 +99,24 @@ function floorToBucket(tsMs: number, tf: ApiTF): number {
   return d.getTime();
 }
 
+// The chart library prints times in UTC. Intraday bars are shown in the
+// viewer's own time zone; daily bars are dates, so they stay in UTC to keep
+// them from slipping back a day.
+function formatChartTime(time: number, tf: ApiTF, style: "tick" | "crosshair", tickType = 3): string {
+  const date = new Date(time * 1000);
+  const daily = tf === "1d";
+  const timeZone = daily ? "UTC" : undefined;
+  if (style === "crosshair") {
+    return date.toLocaleString([], daily
+      ? { timeZone, month: "short", day: "numeric", year: "numeric" }
+      : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+  if (tickType === 0) return date.toLocaleDateString([], { timeZone, year: "numeric" });
+  if (tickType === 1) return date.toLocaleDateString([], { timeZone, month: "short" });
+  if (tickType === 2) return date.toLocaleDateString([], { timeZone, month: "short", day: "numeric" });
+  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 // ── OHLCV info bar ────────────────────────────────────────────────────────────
 function OHLCVBar({ info }: { info: OHLCVInfo | null }) {
   if (!info || info.open == null || info.close == null) return <div style={{ height: 22 }} />;
@@ -147,6 +165,8 @@ export function CandlestickChart({ candles, tick, apiTf, height = 320 }: Props) 
   const seriesRef      = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volRef         = useRef<ISeriesApi<"Histogram"> | null>(null);
   const prevFirstTsRef = useRef<number | null>(null);
+  const tfRef          = useRef(apiTf);
+  tfRef.current = apiTf;
   const maRefs       = useRef<Partial<Record<IndicatorKey, ISeriesApi<"Line">>>>({});
   const bbRefs       = useRef<{ upper: ISeriesApi<"Line"> | null; mid: ISeriesApi<"Line"> | null; lower: ISeriesApi<"Line"> | null }>
                          ({ upper: null, mid: null, lower: null });
@@ -199,7 +219,11 @@ export function CandlestickChart({ candles, tick, apiTf, height = 320 }: Props) 
         borderColor:  "rgba(0,0,0,0.08)",
         scaleMargins: { top: 0.08, bottom: 0.22 },
       },
+      localization: {
+        timeFormatter: (t: unknown) => formatChartTime(t as number, tfRef.current, "crosshair"),
+      },
       timeScale: {
+        tickMarkFormatter: (t: unknown, type: number) => formatChartTime(t as number, tfRef.current, "tick", type),
         borderColor:    "rgba(0,0,0,0.08)",
         timeVisible:    true,
         secondsVisible: false,

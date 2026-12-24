@@ -17,6 +17,7 @@ import {
   IconAlertCircle, IconArrowUpRight, IconArrowDownRight,
   IconTrendingUp, IconTrendingDown, IconUsers,
 } from "@tabler/icons-react";
+import { money } from "../utils/format";
 import { useState, useEffect } from "react";
 import {
   ResponsiveContainer, AreaChart, Area,
@@ -97,8 +98,16 @@ function SummaryCard({ label, value, sub, up }: {
 // ---------------------------------------------------------------------------
 // Portfolio equity curve
 // ---------------------------------------------------------------------------
-function PortfolioChart({ data, startingCash }: { data: EquityPoint[]; startingCash: number }) {
-  if (data.length < 2) {
+function PortfolioChart({ data, startingCash, currentValue }: {
+  data: EquityPoint[]; startingCash: number; currentValue?: number;
+}) {
+  // The server only records a point per trade, valued at the trade price, so
+  // add one for "now" at live prices. Otherwise the line never moves.
+  const points = data.length > 0 && currentValue !== undefined
+    ? [...data, { ts: new Date().toISOString(), value: currentValue }]
+    : data;
+
+  if (points.length < 2) {
     return (
       <Text c="dimmed" fz="sm" ta="center" py="xl">
         Place at least two trades to see your equity curve.
@@ -106,11 +115,11 @@ function PortfolioChart({ data, startingCash }: { data: EquityPoint[]; startingC
     );
   }
 
-  const final    = data[data.length - 1].value;
+  const final    = points[points.length - 1].value;
   const isProfit = final >= startingCash;
   const color    = isProfit ? "#10b981" : "#ef4444";
 
-  const chartData = data.map((pt) => ({
+  const chartData = points.map((pt) => ({
     time: new Date(pt.ts).toLocaleDateString([], {
       month: "short", day: "numeric",
       hour: "2-digit", minute: "2-digit",
@@ -137,12 +146,12 @@ function PortfolioChart({ data, startingCash }: { data: EquityPoint[]; startingC
           <YAxis
             tickLine={false}
             tick={{ fontSize: 11 }}
-            tickFormatter={(v) => `$${Number(v).toLocaleString()}`}
+            tickFormatter={(v) => money(Number(v))}
             width={80}
             domain={["auto", "auto"]}
           />
           <Tooltip
-            formatter={(v: number) => [`$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`, "Portfolio Value"]}
+            formatter={(v: number) => [money(v), "Portfolio Value"]}
             labelStyle={{ fontSize: 12 }}
           />
           <Area
@@ -251,18 +260,18 @@ export default function Portfolio() {
             <>
               <SummaryCard
                 label="Total Value"
-                value={`$${portfolio.total_value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+                value={money(portfolio.total_value)}
                 sub={`${returnPct >= 0 ? "+" : ""}${returnPct.toFixed(2)}% return`}
                 up={returnPct >= 0}
               />
               <SummaryCard
                 label="Cash Available"
-                value={`$${portfolio.cash.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+                value={money(portfolio.cash)}
                 sub="buying power"
               />
               <SummaryCard
                 label="Unrealized P&L"
-                value={`${pnlUp ? "+" : ""}$${portfolio.total_pnl.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+                value={money(portfolio.total_pnl, { signed: true })}
                 sub="across all open positions"
                 up={pnlUp}
               />
@@ -281,6 +290,7 @@ export default function Portfolio() {
           <PortfolioChart
             data={equity}
             startingCash={portfolio?.starting_cash ?? 100_000}
+            currentValue={portfolio?.total_value}
           />
         </Card>
 
@@ -389,12 +399,12 @@ export default function Portfolio() {
                               <Text fz="sm" fw={600}>${pos.current_price.toFixed(2)}</Text>
                             </Table.Td>
                             <Table.Td ta="right" visibleFrom="sm">
-                              <Text fz="sm">${pos.market_value.toLocaleString(undefined, { maximumFractionDigits: 2 })}</Text>
+                              <Text fz="sm">{money(pos.market_value)}</Text>
                             </Table.Td>
                             <Table.Td ta="right">
                               <Stack gap={0} align="flex-end">
                                 <Text fz="sm" fw={600} c={up ? "teal" : "red"}>
-                                  {up ? "+" : ""}${pos.unrealized_pnl.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                                  {money(pos.unrealized_pnl, { signed: true })}
                                 </Text>
                                 <Badge size="xs" color={up ? "teal" : "red"} variant="light">
                                   {up ? "+" : ""}{pos.pnl_pct.toFixed(2)}%

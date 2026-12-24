@@ -330,7 +330,9 @@ export default function Dashboard() {
                       <Text fw={600} fz={16}>Recent Candles — {focusedSymbol}</Text>
                       <Text c="dimmed" fz="sm">{tfLabel}</Text>
                     </div>
-                    <Badge color="blue" variant="light">Live • {focusedSymbol}</Badge>
+                    {pastSession
+                      ? <Badge color="gray" variant="light">Market closed</Badge>
+                      : <Badge color="blue" variant="light">Live • {focusedSymbol}</Badge>}
                   </Group>
 
                   <Table highlightOnHover withRowBorders={false}>
