@@ -13,11 +13,7 @@ import type { Candle, Tick } from "../types/types";
 import { KeyStatsCard } from "../components/KeyStatsCard";
 import { NewsCard } from "../components/NewsCard";
 import { MarketClock } from "../components/MarketClock";
-
-// New York calendar date of a timestamp, e.g. "2026-12-11".
-function nyDate(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-}
+import { isMarketOpen, nyDate } from "../utils/marketCalendar";
 
 // For intraday charts showing a past session (evenings after the data stops,
 // weekends, before the open): a label like "Fri, Dec 11". Null when the bars
@@ -232,6 +228,7 @@ export default function Dashboard() {
   const priceLabel = typeof tick?.price === "number" ? tick.price.toFixed(2) : "—";
   const focusedLoading = useSeedPending(focusedSymbol);
   const pastSession = pastSessionLabel(candles, apiTf === "1m" || apiTf === "5m");
+  const marketOpen = isMarketOpen();
 
   const sessionOpen =
     candles.length > 0 && typeof candles[0].open === "number" ? candles[0].open : null;
@@ -275,6 +272,8 @@ export default function Dashboard() {
                   <Badge color="yellow" variant="light">Downloading {focusedSymbol} history…</Badge>
                 ) : pastSession ? (
                   <Badge color="gray" variant="light">Market closed · showing {pastSession}</Badge>
+                ) : !marketOpen ? (
+                  <Badge color="gray" variant="light">Market closed</Badge>
                 ) : (
                   <Badge color="blue" variant="light">Live • {focusedSymbol}</Badge>
                 )}
@@ -330,7 +329,7 @@ export default function Dashboard() {
                       <Text fw={600} fz={16}>Recent Candles — {focusedSymbol}</Text>
                       <Text c="dimmed" fz="sm">{tfLabel}</Text>
                     </div>
-                    {pastSession
+                    {pastSession || !marketOpen
                       ? <Badge color="gray" variant="light">Market closed</Badge>
                       : <Badge color="blue" variant="light">Live • {focusedSymbol}</Badge>}
                   </Group>
